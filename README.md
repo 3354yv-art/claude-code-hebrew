@@ -30,7 +30,7 @@
 
 התפריטים עצמם נשארים באנגלית. באפשרות 2 שפת התשובות לא משתנה, כי בחלון כזה הן היו יוצאות הפוכות.
 
-## לאתר claude.ai/code (טופרמאנקי)
+## לאתר claude.ai (טופרמאנקי)
 
 [להתקנה בטופרמאנקי](https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/claude-code-hebrew.user.js)
 
