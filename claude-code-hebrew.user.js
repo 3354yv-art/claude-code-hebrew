@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         תרגום Claude לעברית
 // @namespace    https://github.com/3354yv-art/claude-code-hebrew
-// @version      2.0.0
+// @version      2.1.0
 // @description  תרגום הכפתורים והתפריטים בכל אתר claude.ai לעברית, ויישור לימין של טקסט בעברית
 // @match        https://claude.ai/*
 // @icon         https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/icon.png
@@ -32,6 +32,8 @@
         'Upload or add files': 'העלאה או הוספה של קבצים',
         'Design system': 'מערכת עיצוב',
         'Devices': 'מכשירים',
+        'New Slides and Design projects are created as artifacts.': 'מצגות ועיצובים חדשים נוצרים כתוצרים.',
+        'Choose environment': 'בחירת סביבה',
         'New': 'חדש',
         'New session': 'שיחה חדשה',
         'Search': 'חיפוש',
@@ -274,6 +276,12 @@
 
     const models = { Fable: 'פייבל', Opus: 'אופוס', Sonnet: 'סונט', Haiku: 'הייקו' };
 
+    const months = {
+        Jan: 'ינואר', Feb: 'פברואר', Mar: 'מרץ', Apr: 'אפריל', May: 'מאי', Jun: 'יוני',
+        Jul: 'יולי', Aug: 'אוגוסט', Sep: 'ספטמבר', Oct: 'אוקטובר', Nov: 'נובמבר', Dec: 'דצמבר'
+    };
+    const shortUnits = { m: 'דקות', h: 'שעות', d: 'ימים', w: 'שבועות', mo: 'חודשים', y: 'שנים' };
+
     function lookup(text) {
         text = text.replace(/\s+/g, ' ');
         if (words.has(text)) return isolate(words.get(text));
@@ -285,6 +293,12 @@
         if (match) {
             return isolate(match[1] === '1' ? single[match[2]] : 'לפני ' + match[1] + ' ' + units[match[2]]);
         }
+
+        match = text.match(/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})(?:, (\d{4}))?$/);
+        if (match) return isolate(match[2] + ' ב' + months[match[1]] + (match[3] ? ' ' + match[3] : ''));
+
+        match = text.match(/^(\d+)\s?(m|h|d|w|mo|y) ago$/);
+        if (match) return isolate('לפני ' + match[1] + ' ' + shortUnits[match[2]]);
 
         match = text.match(/^Good (morning|afternoon|evening), (.+)$/);
         if (match) return isolate(greetings[match[1]] + ', ' + match[2]);
@@ -413,31 +427,77 @@
     const normalize = text => text.replace(/\s+/g, ' ').trim();
     const escapeRegex = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-    function addOfficial(message) {
-        // Plural and choice messages are skipped
-        if (typeof message !== 'string' || /\{\s*\w+\s*,/.test(message)) return;
-        for (const part of message.split(/<\/?\w+\s*\/?>/)) {
-            const text = normalize(part);
-            if (!/[A-Za-z]{2}/.test(text)) continue;
-            if (!/\{\w+\}/.test(text)) {
-                exact.add(text);
-                continue;
+    // Splits a counting or choice sentence into all of its possible forms
+    function expand(message, depth) {
+        const head = /\{\s*\w+\s*,\s*(plural|select|selectordinal)\s*,/.exec(message);
+        if (!head) return [message];
+        if (depth > 2) return [];
+        const bodies = [];
+        let open = 0;
+        let from = 0;
+        let i = head.index + head[0].length;
+        for (; i < message.length; i++) {
+            if (message[i] === '{') {
+                if (open === 0) from = i + 1;
+                open++;
+            } else if (message[i] === '}') {
+                if (open === 0) break;
+                open--;
+                if (open === 0) bodies.push(message.slice(from, i));
             }
-            const pieces = text.split(/\{\w+\}/);
-            if (pieces[0].length < 4 || pieces.join('').replace(/[^A-Za-z]/g, '').length < 8) continue;
-            const key = pieces[0].slice(0, 4);
-            if (!templates.has(key)) templates.set(key, []);
-            templates.get(key).push(pieces);
         }
+        const results = [];
+        for (let body of bodies) {
+            if (head[1] !== 'select') body = body.replace(/#/g, '{NUM}');
+            results.push(...expand(message.slice(0, head.index) + body + message.slice(i + 1), depth + 1));
+            if (results.length > 12) break;
+        }
+        return results;
+    }
+
+    function addOfficial(message) {
+        if (typeof message !== 'string') return;
+        const simple = message.replace(/\{\s*(\w+)\s*,\s*(?:number|date|time)[^{}]*\}/g, '{$1}');
+        for (const form of expand(simple, 0)) {
+            for (const part of form.split(/<\/?\w+\s*\/?>/)) addText(normalize(part));
+        }
+    }
+
+    function addText(text) {
+        if (!/[A-Za-z]{2}/.test(text)) return;
+        if (!/\{\w+\}/.test(text)) {
+            exact.add(text);
+            return;
+        }
+        const parts = text.split(/(\{\w+\})/);
+        const pieces = parts.filter((part, i) => i % 2 === 0);
+        const numeric = parts.filter((part, i) => i % 2 === 1).map(name => name === '{NUM}');
+        const letters = pieces.join('').replace(/[^A-Za-z]/g, '').length;
+        const counted = numeric.every(Boolean);
+        if (letters < (counted ? 3 : 8)) return;
+
+        // Indexed by the beginning of the sentence, or by its end when it starts with a value
+        let key;
+        const first = pieces[0];
+        const last = pieces[pieces.length - 1];
+        if (first.length >= 4) key = '^' + first.slice(0, 4);
+        else if (last.length >= (counted ? 4 : 8)) key = '$' + last.slice(-4);
+        else return;
+        if (!templates.has(key)) templates.set(key, []);
+        templates.get(key).push({ pieces: pieces, numeric: numeric });
     }
 
     // Returns the sentence to translate and the values that stay on this computer
     function official(text) {
         if (exact.has(text)) return { source: text, values: [] };
-        for (const pieces of templates.get(text.slice(0, 4)) || []) {
-            const match = text.match(new RegExp('^' + pieces.map(escapeRegex).join('(.+?)') + '$'));
+        const candidates = (templates.get('^' + text.slice(0, 4)) || [])
+            .concat(templates.get('$' + text.slice(-4)) || []);
+        for (const template of candidates) {
+            const pattern = template.pieces.map(escapeRegex).reduce(
+                (all, piece, i) => all + (template.numeric[i - 1] ? '(\\d[\\d,.]*)' : '(.+?)') + piece);
+            const match = text.match(new RegExp('^' + pattern + '$'));
             if (!match) continue;
-            const source = pieces.reduce((all, piece, i) => all + 'XQ' + (i - 1) + 'XQ' + piece);
+            const source = template.pieces.reduce((all, piece, i) => all + 'XQ' + (i - 1) + 'XQ' + piece);
             return { source: source, values: match.slice(1) };
         }
         return null;
