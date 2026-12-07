@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         תרגום Claude לעברית
 // @namespace    https://github.com/3354yv-art/claude-code-hebrew
-// @version      1.4.0
+// @version      1.5.0
 // @description  תרגום הכפתורים והתפריטים בכל אתר claude.ai לעברית, ויישור לימין של טקסט בעברית
 // @match        https://claude.ai/*
 // @icon         https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/icon.png
@@ -16,6 +16,21 @@
 
     const words = new Map(Object.entries({
         'Claude': 'קלוד',
+        'Requires usage credits': 'דורש יתרת שימוש',
+        'For your toughest challenges': 'לאתגרים הקשים ביותר',
+        'For complex work and everyday tasks': 'לעבודה מורכבת ולמשימות יומיומיות',
+        'Most efficient for simpler tasks': 'היעיל ביותר למשימות פשוטות',
+        'Fastest for quick answers': 'המהיר ביותר לתשובות קצרות',
+        'Fable is included in Max and Ultra plans, or available with usage credits on Pro.': 'פייבל כלול במסלולי Max ו-Ultra, או זמין ביתרת שימוש במסלול Pro.',
+        'Higher effort means more thorough responses, but takes longer and uses your limits faster.': 'מאמץ גבוה יותר נותן תשובות יסודיות יותר, אבל לוקח יותר זמן ומנצל את המכסה מהר יותר.',
+        'Recommended': 'מומלץ',
+        '5× or more usage': 'ניצול פי 5 או יותר',
+        'Permission mode': 'מצב הרשאות',
+        'Claude asks before using new tools or opening new sites.': 'קלוד שואל לפני שימוש בכלים חדשים או פתיחת אתרים חדשים.',
+        'Claude runs on its own and pauses to ask if anything looks unsafe.': 'קלוד עובד לבד, ועוצר לשאול אם משהו נראה לא בטוח.',
+        'Upload or add files': 'העלאה או הוספה של קבצים',
+        'Design system': 'מערכת עיצוב',
+        'Devices': 'מכשירים',
         'New': 'חדש',
         'New session': 'שיחה חדשה',
         'Search': 'חיפוש',
@@ -256,8 +271,14 @@
     };
     const greetings = { morning: 'בוקר טוב', afternoon: 'צהריים טובים', evening: 'ערב טוב' };
 
+    const models = { Fable: 'פייבל', Opus: 'אופוס', Sonnet: 'סונט', Haiku: 'הייקו' };
+
     function lookup(text) {
+        text = text.replace(/\s+/g, ' ');
         if (words.has(text)) return isolate(words.get(text));
+
+        const model = text.match(/^(Fable|Opus|Sonnet|Haiku) (\d+(?:\.\d+)?)$/);
+        if (model) return isolate(models[model[1]] + ' ' + model[2]);
 
         let match = text.match(/^(\d+) (minute|hour|day|week|month|year)s? ago$/);
         if (match) {
@@ -281,7 +302,7 @@
         '.standard-markdown, .progressive-markdown, ' +
         'a[href^="/chat/"], a[href^="/project/"], a[href^="/code/session"]';
 
-    const attributes = ['title', 'placeholder', 'data-placeholder'];
+    const attributes = ['title', 'placeholder', 'data-placeholder', 'data-doc-placeholder', 'aria-placeholder'];
 
     const style = document.createElement('style');
     style.textContent =
@@ -334,12 +355,43 @@
         if (root.nodeType !== Node.ELEMENT_NODE) return;
 
         translateAttributes(root);
-        root.querySelectorAll('[title], [placeholder], [data-placeholder]').forEach(translateAttributes);
+        root.querySelectorAll(attributes.map(name => '[' + name + ']').join(', ')).forEach(translateAttributes);
 
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         let node;
         while ((node = walker.nextNode())) translateText(node);
     }
+
+    // Alt+Shift+E copies the words that are still in English, so they can be added to the list
+    const missing = new Set();
+
+    function toast(message) {
+        const box = document.createElement('div');
+        box.textContent = message;
+        box.dir = 'rtl';
+        box.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:2147483647;' +
+            'background:#18223a;color:#fff;padding:10px 18px;border-radius:8px;font-size:15px';
+        document.body.appendChild(box);
+        setTimeout(() => box.remove(), 3000);
+    }
+
+    document.addEventListener('keydown', function (event) {
+        if (!event.altKey || !event.shiftKey || event.code !== 'KeyE') return;
+        event.preventDefault();
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+            const parent = node.parentElement;
+            const text = node.nodeValue.trim().replace(/\s+/g, ' ');
+            if (!parent || parent.closest(skip)) continue;
+            if (text.length < 2 || text.length > 300 || text.includes('@') || text.includes('\u2067')) continue;
+            if (/[A-Za-z]{2}/.test(text)) missing.add(text);
+        }
+        navigator.clipboard.writeText([...missing].join('\n')).then(
+            () => toast('הועתקו ' + missing.size + ' שורות באנגלית'),
+            () => toast('ההעתקה לא הצליחה, נסה שוב')
+        );
+    }, true);
 
     new MutationObserver(function (mutations) {
         for (const mutation of mutations) {
