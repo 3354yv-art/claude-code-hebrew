@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         תרגום Claude לעברית
 // @namespace    https://github.com/3354yv-art/claude-code-hebrew
-// @version      1.3.0
+// @version      1.4.0
 // @description  תרגום הכפתורים והתפריטים בכל אתר claude.ai לעברית, ויישור לימין של טקסט בעברית
 // @match        https://claude.ai/*
 // @icon         https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/icon.png
@@ -295,10 +295,25 @@
     // Stops the browser's automatic translation, which scrambles the page
     document.documentElement.setAttribute('translate', 'no');
 
+    // The opening greeting changes all the time, so any English greeting is replaced by the time of day
+    function greeting(text) {
+        const hour = new Date().getHours();
+        let hello = 'לילה טוב';
+        if (hour >= 5 && hour < 12) hello = greetings.morning;
+        else if (hour >= 12 && hour < 17) hello = greetings.afternoon;
+        else if (hour >= 17 && hour < 22) hello = greetings.evening;
+        const name = text.match(/,\s*([^,]+?)[?!.]*$/);
+        return isolate(name ? hello + ', ' + name[1] : hello);
+    }
+
     function translateText(node) {
         const parent = node.parentElement;
         if (!parent || parent.closest(skip)) return;
         const text = node.nodeValue.trim();
+        if (parent.closest('[data-testid="greeting"]')) {
+            if (!text.startsWith('\u2067') && /[A-Za-z]/.test(text)) node.nodeValue = greeting(text);
+            return;
+        }
         const hebrew = lookup(text);
         if (hebrew) node.nodeValue = node.nodeValue.replace(text, hebrew);
     }
