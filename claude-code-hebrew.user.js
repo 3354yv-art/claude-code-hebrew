@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         תרגום Claude לעברית
 // @namespace    https://github.com/3354yv-art/claude-code-hebrew
-// @version      1.5.0
+// @version      2.0.0
 // @description  תרגום הכפתורים והתפריטים בכל אתר claude.ai לעברית, ויישור לימין של טקסט בעברית
 // @match        https://claude.ai/*
 // @icon         https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/icon.png
 // @updateURL    https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/claude-code-hebrew.user.js
 // @downloadURL  https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/claude-code-hebrew.user.js
-// @grant        none
+// @grant        GM_xmlhttpRequest
+// @connect      translate.googleapis.com
 // @run-at       document-idle
 // ==/UserScript==
 
@@ -337,6 +338,7 @@
         }
         const hebrew = lookup(text);
         if (hebrew) node.nodeValue = node.nodeValue.replace(text, hebrew);
+        else automatic(node, null, text);
     }
 
     function translateAttributes(element) {
@@ -344,6 +346,7 @@
             const value = element.getAttribute(name);
             const hebrew = value && lookup(value.trim());
             if (hebrew) element.setAttribute(name, hebrew);
+            else if (value) automatic(element, name, value);
         }
     }
 
@@ -392,6 +395,146 @@
             () => toast('ההעתקה לא הצליחה, נסה שוב')
         );
     }, true);
+
+    // ---- Automatic translation ----
+    // Only texts that appear in the site's own official list are sent to Google Translate.
+    // Conversations, titles and names are never sent: values inside a sentence are put back locally.
+    const exact = new Set();
+    const templates = new Map();
+    const CACHE_KEY = 'claude-hebrew-cache-1';
+    const waiting = new Map();
+    let cache = {};
+    let busy = false;
+    let failed = false;
+    let timer = null;
+
+    try { cache = JSON.parse(localStorage.getItem(CACHE_KEY)) || {}; } catch (error) { cache = {}; }
+
+    const normalize = text => text.replace(/\s+/g, ' ').trim();
+    const escapeRegex = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    function addOfficial(message) {
+        // Plural and choice messages are skipped
+        if (typeof message !== 'string' || /\{\s*\w+\s*,/.test(message)) return;
+        for (const part of message.split(/<\/?\w+\s*\/?>/)) {
+            const text = normalize(part);
+            if (!/[A-Za-z]{2}/.test(text)) continue;
+            if (!/\{\w+\}/.test(text)) {
+                exact.add(text);
+                continue;
+            }
+            const pieces = text.split(/\{\w+\}/);
+            if (pieces[0].length < 4 || pieces.join('').replace(/[^A-Za-z]/g, '').length < 8) continue;
+            const key = pieces[0].slice(0, 4);
+            if (!templates.has(key)) templates.set(key, []);
+            templates.get(key).push(pieces);
+        }
+    }
+
+    // Returns the sentence to translate and the values that stay on this computer
+    function official(text) {
+        if (exact.has(text)) return { source: text, values: [] };
+        for (const pieces of templates.get(text.slice(0, 4)) || []) {
+            const match = text.match(new RegExp('^' + pieces.map(escapeRegex).join('(.+?)') + '$'));
+            if (!match) continue;
+            const source = pieces.reduce((all, piece, i) => all + 'XQ' + (i - 1) + 'XQ' + piece);
+            return { source: source, values: match.slice(1) };
+        }
+        return null;
+    }
+
+    function fill(translated, values) {
+        let used = 0;
+        const result = translated.replace(/XQ\s*(\d+)\s*XQ/gi, function (all, i) {
+            if (values[i] === undefined) return all;
+            used++;
+            return '⁨' + values[i] + '⁩';
+        });
+        return used === values.length ? isolate(result) : null;
+    }
+
+    function write(target, hebrew) {
+        const current = target.attribute ? target.node.getAttribute(target.attribute) : target.node.nodeValue;
+        if (current === null || normalize(current) !== target.text) return;
+        if (target.attribute) target.node.setAttribute(target.attribute, hebrew);
+        else target.node.nodeValue = current.replace(current.trim(), () => hebrew);
+    }
+
+    function automatic(node, attribute, raw) {
+        const text = normalize(raw);
+        if (text.length < 2 || text.length > 600 || /[⁧֐-׿]/.test(text)) return;
+        const found = official(text);
+        if (!found) return;
+        const target = { node: node, attribute: attribute, text: text, values: found.values };
+        if (Object.prototype.hasOwnProperty.call(cache, found.source)) {
+            const hebrew = fill(cache[found.source], found.values);
+            if (hebrew) write(target, hebrew);
+            return;
+        }
+        if (failed) return;
+        if (!waiting.has(found.source)) waiting.set(found.source, []);
+        waiting.get(found.source).push(target);
+        if (!timer && !busy) timer = setTimeout(send, 150);
+    }
+
+    function send() {
+        timer = null;
+        if (busy || failed || waiting.size === 0) return;
+        const batch = [];
+        let length = 0;
+        for (const source of waiting.keys()) {
+            if (batch.length && length + source.length > 1200) break;
+            batch.push(source);
+            length += source.length;
+        }
+        busy = true;
+
+        const stop = function () {
+            busy = false;
+            failed = true;
+            waiting.clear();
+            toast('התרגום האוטומטי לא זמין כרגע, נשאר התרגום הקבוע');
+        };
+
+        GM_xmlhttpRequest({
+            method: 'GET',
+            url: 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=iw&dt=t&q=' +
+                encodeURIComponent(batch.join('\n')),
+            timeout: 15000,
+            onerror: stop,
+            ontimeout: stop,
+            onload: function (response) {
+                let lines;
+                try {
+                    if (response.status !== 200) throw new Error('status');
+                    lines = JSON.parse(response.responseText)[0].map(part => part[0]).join('').split('\n');
+                    if (lines.length !== batch.length) throw new Error('count');
+                } catch (error) {
+                    stop();
+                    return;
+                }
+                batch.forEach(function (source, i) {
+                    cache[source] = lines[i].trim();
+                    for (const target of waiting.get(source) || []) {
+                        const hebrew = fill(cache[source], target.values);
+                        if (hebrew) write(target, hebrew);
+                    }
+                    waiting.delete(source);
+                });
+                try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch (error) { /* storage full */ }
+                busy = false;
+                if (waiting.size) timer = setTimeout(send, 300);
+            }
+        });
+    }
+
+    fetch(location.origin + '/i18n/en-US.json')
+        .then(response => response.json())
+        .then(function (messages) {
+            Object.values(messages).forEach(addOfficial);
+            translate(document.body);
+        })
+        .catch(() => toast('לא נטענה רשימת הטקסטים של האתר'));
 
     new MutationObserver(function (mutations) {
         for (const mutation of mutations) {
