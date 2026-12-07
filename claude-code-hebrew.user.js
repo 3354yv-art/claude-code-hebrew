@@ -1,14 +1,16 @@
 // ==UserScript==
 // @name         תרגום Claude לעברית
 // @namespace    https://github.com/3354yv-art/claude-code-hebrew
-// @version      2.4.0
+// @version      2.5.0
 // @description  תרגום הכפתורים והתפריטים בכל אתר claude.ai לעברית, ויישור לימין של טקסט בעברית
 // @match        https://claude.ai/*
 // @icon         https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/icon.png
 // @updateURL    https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/claude-code-hebrew.user.js
 // @downloadURL  https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/claude-code-hebrew.user.js
 // @grant        GM_xmlhttpRequest
+// @grant        GM_registerMenuCommand
 // @connect      translate.googleapis.com
+// @connect      raw.githubusercontent.com
 // @run-at       document-idle
 // ==/UserScript==
 
@@ -398,6 +400,15 @@
         match = text.match(/^(\d+)\s?(m|h|d|w|mo|y) ago$/);
         if (match) return isolate('לפני ' + match[1] + ' ' + shortUnits[match[2]]);
 
+        match = text.match(/^Uploads: (.+)$/);
+        if (match) return isolate('העלאות: ' + match[1]);
+
+        match = text.match(/^(Memory: )?Read · (.+)$/);
+        if (match) return isolate((match[1] ? 'זיכרון: ' : '') + 'נקרא · ' + match[2]);
+
+        match = text.match(/^(.+) · Read$/);
+        if (match) return isolate(match[1] + ' · נקרא');
+
         match = text.match(/^Good (morning|afternoon|evening), (.+)$/);
         if (match) return isolate(greetings[match[1]] + ', ' + match[2]);
 
@@ -602,13 +613,23 @@
         return null;
     }
 
+    // "3 hr 20 min" inside a sentence
+    function duration(value) {
+        if (!/^(\d+\s?(hr|hrs|hours?|min|mins|minutes?|days?|sec|seconds?)\s?)+$/.test(value)) return value;
+        return value
+            .replace(/(\d+)\s?(hours?|hrs?)/g, '$1 שעות')
+            .replace(/(\d+)\s?(minutes?|mins?)/g, '$1 דקות')
+            .replace(/(\d+)\s?days?/g, '$1 ימים')
+            .replace(/(\d+)\s?(seconds?|sec)/g, '$1 שניות');
+    }
+
     function fill(translated, values) {
         let used = 0;
         // Google translates "session" as a meeting
         const result = translated.replace(/פגישות/g, 'שיחות').replace(/פגישה|פגישת/g, 'שיחה').replace(/XQ\s*(\d+)\s*XQ/gi, function (all, i) {
             if (values[i] === undefined) return all;
             used++;
-            return '⁨' + values[i] + '⁩';
+            return '⁨' + duration(values[i]) + '⁩';
         });
         return used === values.length ? isolate(result) : null;
     }
@@ -737,15 +758,71 @@
         })
         .catch(() => toast('לא נטענה רשימת הטקסטים של האתר'));
 
-    document.addEventListener('keydown', function (event) {
-        if (!event.altKey || !event.shiftKey || event.code !== 'KeyH') return;
-        event.preventDefault();
+    function toggleFull() {
         full = !full;
         failed = false;
         try { localStorage.setItem(FULL_KEY, full ? 'yes' : 'no'); } catch (error) { /* storage full */ }
         toast(full ? 'תרגום מלא: פועל' : 'תרגום מלא: כבוי');
         if (full) translate(document.body);
+    }
+
+    document.addEventListener('keydown', function (event) {
+        if (!event.altKey || !event.shiftKey || event.code !== 'KeyH') return;
+        event.preventDefault();
+        toggleFull();
     }, true);
+
+    // ---- Updates ----
+    const VERSION = '2.5.0';
+    const SCRIPT_URL = 'https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/claude-code-hebrew.user.js';
+    const CHECK_KEY = 'claude-hebrew-update-check';
+
+    function newer(a, b) {
+        const x = a.split('.').map(Number);
+        const y = b.split('.').map(Number);
+        for (let i = 0; i < 3; i++) {
+            if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+        }
+        return false;
+    }
+
+    function offerUpdate(version) {
+        if (document.getElementById('claude-hebrew-update')) return;
+        const link = document.createElement('a');
+        link.id = 'claude-hebrew-update';
+        link.href = SCRIPT_URL;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.dir = 'rtl';
+        link.textContent = 'יש גרסה חדשה לתרגום (' + version + ') - לחץ לעדכון';
+        link.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;' +
+            'background:#1d6fd8;color:#fff;padding:10px 18px;border-radius:8px;font-size:15px';
+        link.addEventListener('click', () => setTimeout(() => link.remove(), 500));
+        document.body.appendChild(link);
+    }
+
+    function checkUpdate(asked) {
+        let last = 0;
+        try { last = Number(localStorage.getItem(CHECK_KEY)) || 0; } catch (error) { last = 0; }
+        if (!asked && Date.now() - last < 60 * 60 * 1000) return;
+        GM_xmlhttpRequest({
+            method: 'GET',
+            url: SCRIPT_URL + '?t=' + Date.now(),
+            timeout: 15000,
+            onload: function (response) {
+                const match = response.status === 200 && response.responseText.match(/@version\s+([\d.]+)/);
+                if (!match) return;
+                try { localStorage.setItem(CHECK_KEY, String(Date.now())); } catch (error) { /* storage full */ }
+                if (newer(match[1], VERSION)) offerUpdate(match[1]);
+                else if (asked) toast('התרגום מעודכן (' + VERSION + ')');
+            }
+        });
+    }
+
+    GM_registerMenuCommand('תרגום מלא: הפעלה או כיבוי', toggleFull);
+    GM_registerMenuCommand('בדיקת עדכון', () => checkUpdate(true));
+    checkUpdate(false);
+    setInterval(() => checkUpdate(false), 60 * 60 * 1000);
 
     new MutationObserver(function (mutations) {
         for (const mutation of mutations) {
