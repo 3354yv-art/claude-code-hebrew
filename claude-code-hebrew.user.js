@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         תרגום Claude לעברית
 // @namespace    https://github.com/3354yv-art/claude-code-hebrew
-// @version      1.2.0
+// @version      1.3.0
 // @description  תרגום הכפתורים והתפריטים בכל אתר claude.ai לעברית, ויישור לימין של טקסט בעברית
 // @match        https://claude.ai/*
 // @icon         https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/icon.png
@@ -15,6 +15,7 @@
     'use strict';
 
     const words = new Map(Object.entries({
+        'Claude': 'קלוד',
         'New': 'חדש',
         'New session': 'שיחה חדשה',
         'Search': 'חיפוש',
