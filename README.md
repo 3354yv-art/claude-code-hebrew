@@ -1,5 +1,12 @@
 <div dir="rtl">
 
+## התקנה מהירה לאתר קלוד (כרום)
+
+1. [התקנת טופרמאנקי](https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo) - לוחצים "הוספה ל-Chrome"
+2. בהגדרות התוסף מפעילים Allow User Scripts
+3. [התקנת הסקריפט](https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/claude-code-hebrew.user.js) - לוחצים "התקנה"
+4. מרעננים את claude.ai
+
 # תרגום Claude Code לעברית
 
 סקריפט קטן ל-Windows שמתרגם לעברית את הודעות ההמתנה והטיפים ב-Claude Code.
