@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         תרגום Claude לעברית
 // @namespace    https://github.com/3354yv-art/claude-code-hebrew
-// @version      2.1.0
+// @version      2.2.0
 // @description  תרגום הכפתורים והתפריטים בכל אתר claude.ai לעברית, ויישור לימין של טקסט בעברית
 // @match        https://claude.ai/*
 // @icon         https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/icon.png
@@ -34,6 +34,15 @@
         'Devices': 'מכשירים',
         'New Slides and Design projects are created as artifacts.': 'מצגות ועיצובים חדשים נוצרים כתוצרים.',
         'Choose environment': 'בחירת סביבה',
+        'Wellbeing': 'רווחה אישית',
+        'Scheduled task emails': 'הודעות מייל על משימות מתוזמנות',
+        'When scheduled tasks that have Email checked finish, can’t run, are paused, or are turned off.': 'כשמשימות מתוזמנות שסומן בהן אימייל מסתיימות, לא מצליחות לרוץ, מושהות או כבויות.',
+        'Mentions and replies': 'אזכורים ותגובות',
+        'When someone @mentions you on an artifact, or replies in a comment thread you’re part of.': 'כשמישהו מזכיר אותך בתוצר, או מגיב בשרשור תגובות שאתה חלק ממנו.',
+        'Comments on your artifacts': 'תגובות על התוצרים שלך',
+        'When someone comments on an artifact you own, even if you’re not mentioned. Matches your “Mentions and replies” setting until you change it.': 'כשמישהו מגיב על תוצר שלך, גם אם לא הוזכרת. זהה להגדרה "אזכורים ותגובות" עד שתשנה אותה.',
+        'Artifacts shared with you': 'תוצרים ששותפו איתך',
+        'When someone shares an artifact with you.': 'כשמישהו משתף איתך תוצר.',
         'New': 'חדש',
         'New session': 'שיחה חדשה',
         'Search': 'חיפוש',
@@ -297,6 +306,12 @@
         match = text.match(/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})(?:, (\d{4}))?$/);
         if (match) return isolate(match[2] + ' ב' + months[match[1]] + (match[3] ? ' ' + match[3] : ''));
 
+        match = text.match(/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2}), (\d{1,2}):(\d{2})\s?(AM|PM)$/);
+        if (match) {
+            const hour = (Number(match[3]) % 12) + (match[5] === 'PM' ? 12 : 0);
+            return isolate(match[2] + ' ב' + months[match[1]] + ', ' + hour + ':' + match[4]);
+        }
+
         match = text.match(/^(\d+)\s?(m|h|d|w|mo|y) ago$/);
         if (match) return isolate('לפני ' + match[1] + ' ' + shortUnits[match[2]]);
 
@@ -419,6 +434,7 @@
     const waiting = new Map();
     let cache = {};
     let busy = false;
+    let oneByOne = 0;
     let failed = false;
     let timer = null;
 
@@ -520,10 +536,26 @@
         else target.node.nodeValue = current.replace(current.trim(), () => hebrew);
     }
 
+    // Full mode (Alt+Shift+H): in the settings screens only, every English text is translated.
+    // It is off by default because then the text on those screens is sent to Google.
+    const FULL_KEY = 'claude-hebrew-full';
+    let full = false;
+    try { full = localStorage.getItem(FULL_KEY) === 'yes'; } catch (error) { full = false; }
+
+    function inSettings(element) {
+        if (!element || element.closest('table, [role="table"], [role="grid"], input, textarea, select')) return false;
+        if (location.hash.startsWith('#settings')) return !!element.closest('[role="dialog"]');
+        return /^\/(settings|customize)/.test(location.pathname) && !!element.closest('[role="dialog"], main');
+    }
+
     function automatic(node, attribute, raw) {
         const text = normalize(raw);
         if (text.length < 2 || text.length > 600 || /[⁧֐-׿]/.test(text)) return;
-        const found = official(text);
+        let found = official(text);
+        if (!found && full && /[A-Za-z]{2}/.test(text) && !/\S+@\S+\.\S+/.test(text) &&
+            inSettings(attribute ? node : node.parentElement)) {
+            found = { source: text, values: [] };
+        }
         if (!found) return;
         const target = { node: node, attribute: attribute, text: text, values: found.values };
         if (Object.prototype.hasOwnProperty.call(cache, found.source)) {
@@ -542,8 +574,9 @@
         if (busy || failed || waiting.size === 0) return;
         const batch = [];
         let length = 0;
+        const limit = oneByOne > 0 ? 1 : 1200;
         for (const source of waiting.keys()) {
-            if (batch.length && length + source.length > 1200) break;
+            if (batch.length && (limit === 1 || length + source.length > limit)) break;
             batch.push(source);
             length += source.length;
         }
@@ -568,7 +601,14 @@
                 try {
                     if (response.status !== 200) throw new Error('status');
                     lines = JSON.parse(response.responseText)[0].map(part => part[0]).join('').split('\n');
-                    if (lines.length !== batch.length) throw new Error('count');
+                    if (batch.length === 1) lines = [lines.join(' ')];
+                    if (lines.length !== batch.length) {
+                        // The lines got mixed up, so these are sent again one at a time
+                        oneByOne = batch.length;
+                        busy = false;
+                        timer = setTimeout(send, 300);
+                        return;
+                    }
                 } catch (error) {
                     stop();
                     return;
@@ -583,6 +623,7 @@
                 });
                 try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch (error) { /* storage full */ }
                 busy = false;
+                if (oneByOne > 0) oneByOne--;
                 if (waiting.size) timer = setTimeout(send, 300);
             }
         });
@@ -595,6 +636,16 @@
             translate(document.body);
         })
         .catch(() => toast('לא נטענה רשימת הטקסטים של האתר'));
+
+    document.addEventListener('keydown', function (event) {
+        if (!event.altKey || !event.shiftKey || event.code !== 'KeyH') return;
+        event.preventDefault();
+        full = !full;
+        failed = false;
+        try { localStorage.setItem(FULL_KEY, full ? 'yes' : 'no'); } catch (error) { /* storage full */ }
+        toast(full ? 'תרגום מלא בהגדרות: פועל' : 'תרגום מלא בהגדרות: כבוי');
+        if (full) translate(document.body);
+    }, true);
 
     new MutationObserver(function (mutations) {
         for (const mutation of mutations) {
