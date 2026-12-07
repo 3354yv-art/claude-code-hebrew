@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         תרגום Claude לעברית
 // @namespace    https://github.com/3354yv-art/claude-code-hebrew
-// @version      2.5.0
+// @version      2.6.0
 // @description  תרגום הכפתורים והתפריטים בכל אתר claude.ai לעברית, ויישור לימין של טקסט בעברית
 // @match        https://claude.ai/*
 // @icon         https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/icon.png
@@ -81,6 +81,7 @@
         'Cogitating': 'חושב',
         'Crystallizing': 'מגבש',
         'Picturing': 'מדמיין',
+        'Scroll to Claude’s latest step in Chrome': 'מעבר לשלב האחרון של קלוד בכרום',
         'New': 'חדש',
         'New session': 'שיחה חדשה',
         'Search': 'חיפוש',
@@ -399,6 +400,11 @@
 
         match = text.match(/^(\d+)\s?(m|h|d|w|mo|y) ago$/);
         if (match) return isolate('לפני ' + match[1] + ' ' + shortUnits[match[2]]);
+
+        match = text.match(/^(?:(\d+)m )?(\d+)s$/);
+        if (match) {
+            return isolate(match[1] ? match[1] + ':' + match[2].padStart(2, '0') + ' דק׳' : match[2] + ' שנ׳');
+        }
 
         match = text.match(/^Uploads: (.+)$/);
         if (match) return isolate('העלאות: ' + match[1]);
@@ -773,7 +779,7 @@
     }, true);
 
     // ---- Updates ----
-    const VERSION = '2.5.0';
+    const VERSION = '2.6.0';
     const SCRIPT_URL = 'https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/claude-code-hebrew.user.js';
     const CHECK_KEY = 'claude-hebrew-update-check';
 
@@ -819,6 +825,44 @@
         });
     }
 
+    // Asked once: translating Claude's work descriptions and the inner screens needs permission
+    function askFull() {
+        let answer;
+        try { answer = localStorage.getItem(FULL_KEY); } catch (error) { return; }
+        if (answer !== null) return;
+
+        const box = document.createElement('div');
+        box.id = 'claude-hebrew-ask';
+        box.dir = 'rtl';
+        box.style.cssText = 'position:fixed;bottom:90px;right:20px;width:330px;z-index:2147483647;' +
+            'background:#18223a;color:#fff;padding:16px;border-radius:12px;font-size:15px;line-height:1.5';
+        const text = document.createElement('div');
+        text.textContent = 'לתרגם גם את מה שקלוד כותב בזמן העבודה ואת הדפים הפנימיים? ' +
+            'הטקסט שבהם יישלח לגוגל תרגום. קוד ותשובות לא נשלחים.';
+        box.appendChild(text);
+
+        const choose = function (label, yes, background) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.style.cssText = 'margin:12px 0 0 8px;padding:7px 14px;border:0;border-radius:8px;cursor:pointer;' +
+                'color:#fff;background:' + background;
+            button.addEventListener('click', function () {
+                box.remove();
+                if (yes) {
+                    toggleFull();
+                } else {
+                    try { localStorage.setItem(FULL_KEY, 'no'); } catch (error) { /* storage full */ }
+                }
+            });
+            box.appendChild(button);
+        };
+        choose('כן, לתרגם הכל', true, '#1d6fd8');
+        choose('לא', false, '#555f75');
+        document.body.appendChild(box);
+    }
+
+    askFull();
     GM_registerMenuCommand('תרגום מלא: הפעלה או כיבוי', toggleFull);
     GM_registerMenuCommand('בדיקת עדכון', () => checkUpdate(true));
     checkUpdate(false);
