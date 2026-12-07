@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         תרגום Claude לעברית
 // @namespace    https://github.com/3354yv-art/claude-code-hebrew
-// @version      2.3.0
+// @version      2.4.0
 // @description  תרגום הכפתורים והתפריטים בכל אתר claude.ai לעברית, ויישור לימין של טקסט בעברית
 // @match        https://claude.ai/*
 // @icon         https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/icon.png
@@ -327,9 +327,56 @@
     };
     const shortUnits = { m: 'דקות', h: 'שעות', d: 'ימים', w: 'שבועות', mo: 'חודשים', y: 'שנים' };
 
+    // The lines that show what Claude is doing, for example: "Used Claude in Chrome (2 actions), ran a command"
+    const nouns = {
+        command: ['פקודה', 'פקודות'], file: ['קובץ', 'קבצים'], tool: ['כלי', 'כלים'], page: ['דף', 'דפים'],
+        action: ['פעולה', 'פעולות'], skill: ['מיומנות', 'מיומנויות'], search: ['חיפוש', 'חיפושים'],
+        agent: ['סוכן', 'סוכנים'], step: ['שלב', 'שלבים']
+    };
+    const verbs = {
+        ran: 'הריץ', running: 'מריץ', read: 'קרא', reading: 'קורא', edited: 'ערך', editing: 'עורך',
+        created: 'יצר', creating: 'יוצר', wrote: 'כתב', writing: 'כותב', used: 'השתמש ב', using: 'משתמש ב',
+        loaded: 'טען', loading: 'טוען', fetched: 'הביא', fetching: 'מביא', sent: 'שלח', sending: 'שולח',
+        deleted: 'מחק', deleting: 'מוחק', called: 'הפעיל', calling: 'מפעיל', viewed: 'צפה ב', viewing: 'צופה ב'
+    };
+    const phrases = {
+        'searched the web': 'חיפש ברשת', 'searching the web': 'מחפש ברשת',
+        'searched code': 'חיפש בקוד', 'searching code': 'מחפש בקוד',
+        'updated memory': 'עדכן את הזיכרון', 'updating memory': 'מעדכן את הזיכרון',
+        'updated todos': 'עדכן את רשימת המשימות', 'updated tasks': 'עדכן את רשימת המשימות',
+        'sent a notification': 'שלח התראה', 'thinking': 'חושב'
+    };
+    const tools = ['Claude in Chrome', 'Claude Browser', 'Gmail', 'Google Drive', 'Google Calendar', 'your computer'];
+
+    function part(text) {
+        const lower = text.toLowerCase();
+        if (phrases[lower]) return phrases[lower];
+
+        let match = text.match(/^(used|using) (.+?)(?: \((\d+) actions?\))?$/i);
+        if (match && (match[3] || tools.includes(match[2]))) {
+            const count = match[3] ? ' (' + (match[3] === '1' ? 'פעולה אחת' : match[3] + ' פעולות') + ')' : '';
+            return verbs[match[1].toLowerCase()] + '-' + match[2] + count;
+        }
+
+        match = lower.match(/^([a-z]+) (a|an|\d+) (command|file|tool|page|action|skill|search|agent|step)(?:s|es)?$/);
+        if (!match || !verbs[match[1]]) return null;
+        const noun = nouns[match[3]];
+        const object = match[2] === 'a' || match[2] === 'an' || match[2] === '1' ? noun[0] : match[2] + ' ' + noun[1];
+        const verb = verbs[match[1]];
+        return verb.endsWith('ב') ? verb + '-' + object : verb + ' ' + object;
+    }
+
+    function activity(text) {
+        const parts = text.split(', ').map(part);
+        return parts.every(Boolean) ? parts.join(', ') : null;
+    }
+
     function lookup(text) {
         text = text.replace(/\s+/g, ' ');
         if (words.has(text)) return isolate(words.get(text));
+
+        const doing = activity(text);
+        if (doing) return isolate(doing);
 
         const model = text.match(/^(Fable|Opus|Sonnet|Haiku) (\d+(?:\.\d+)?)$/);
         if (model) return isolate(models[model[1]] + ' ' + model[2]);
@@ -573,8 +620,8 @@
         else target.node.nodeValue = current.replace(current.trim(), () => hebrew);
     }
 
-    // Full mode (Alt+Shift+H): in the settings screens only, every English text is translated.
-    // It is off by default because then the text on those screens is sent to Google.
+    // Full mode (Alt+Shift+H): in the settings screens and in the lines that describe Claude's work,
+    // every English text is translated. It is off by default because then that text is sent to Google.
     const FULL_KEY = 'claude-hebrew-full';
     let full = false;
     try { full = localStorage.getItem(FULL_KEY) === 'yes'; } catch (error) { full = false; }
@@ -582,7 +629,12 @@
     function inSettings(element) {
         if (!element || element.closest('table, [role="table"], [role="grid"], input, textarea, select')) return false;
         if (location.hash.startsWith('#settings')) return !!element.closest('[role="dialog"]');
-        return /^\/(settings|customize)/.test(location.pathname) && !!element.closest('[role="dialog"], main');
+        return /^\/(settings|customize|plugins)/.test(location.pathname) && !!element.closest('[role="dialog"], main');
+    }
+
+    // The status lines and the list of steps. Code and answers are never included.
+    function inActivity(element) {
+        return !!element && !!element.closest('[data-cds="TurnStatus"], [data-cds="Collapsible"]');
     }
 
     function automatic(node, attribute, raw) {
@@ -597,7 +649,7 @@
         }
         let found = official(text);
         if (!found && full && /[A-Za-z]{2}/.test(text) && !/\S+@\S+\.\S+/.test(text) &&
-            inSettings(attribute ? node : node.parentElement)) {
+            (inSettings(element) || (text.length <= 300 && inActivity(element)))) {
             found = { source: text, values: [] };
         }
         if (!found) return;
@@ -665,7 +717,11 @@
                     }
                     waiting.delete(source);
                 });
-                try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch (error) { /* storage full */ }
+                try {
+                    let saved = JSON.stringify(cache);
+                    if (saved.length > 500000) { cache = {}; saved = '{}'; }
+                    localStorage.setItem(CACHE_KEY, saved);
+                } catch (error) { /* storage full */ }
                 busy = false;
                 if (oneByOne > 0) oneByOne--;
                 if (waiting.size) timer = setTimeout(send, 300);
@@ -687,7 +743,7 @@
         full = !full;
         failed = false;
         try { localStorage.setItem(FULL_KEY, full ? 'yes' : 'no'); } catch (error) { /* storage full */ }
-        toast(full ? 'תרגום מלא בהגדרות: פועל' : 'תרגום מלא בהגדרות: כבוי');
+        toast(full ? 'תרגום מלא: פועל' : 'תרגום מלא: כבוי');
         if (full) translate(document.body);
     }, true);
 
