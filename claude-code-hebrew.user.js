@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         תרגום Claude לעברית
 // @namespace    https://github.com/3354yv-art/claude-code-hebrew
-// @version      2.2.0
+// @version      2.3.0
 // @description  תרגום הכפתורים והתפריטים בכל אתר claude.ai לעברית, ויישור לימין של טקסט בעברית
 // @match        https://claude.ai/*
 // @icon         https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/icon.png
@@ -43,6 +43,42 @@
         'When someone comments on an artifact you own, even if you’re not mentioned. Matches your “Mentions and replies” setting until you change it.': 'כשמישהו מגיב על תוצר שלך, גם אם לא הוזכרת. זהה להגדרה "אזכורים ותגובות" עד שתשנה אותה.',
         'Artifacts shared with you': 'תוצרים ששותפו איתך',
         'When someone shares an artifact with you.': 'כשמישהו משתף איתך תוצר.',
+        'Windows': 'Windows',
+        'Theme': 'ערכת צבעים',
+        'Passkey': 'מפתח גישה',
+        'End all': 'ניתוק הכל',
+        'Delete account': 'מחיקת החשבון',
+        'Anthropic Serif': 'Anthropic Serif',
+        'Transcript width': 'רוחב השיחה',
+        'New section': 'קבוצה חדשה',
+        'Move to section': 'העברה לקבוצה',
+        'Legal': 'מידע משפטי',
+        'Low res': 'איכות נמוכה',
+        'Google Calendar': 'Google Calendar',
+        'Google Drive': 'Google Drive',
+        'Finished responses': 'תשובות שהסתיימו',
+        'Code session updates': 'עדכונים משיחות קוד',
+        'Dispatch messages': 'הודעות Dispatch',
+        'Push notifications': 'התראות קופצות',
+        'running': 'פועל',
+        'Running a command': 'מריץ פקודה',
+        'Ran page script': 'הורץ סקריפט בדף',
+        'Running page script': 'מריץ סקריפט בדף',
+        'Used in this session': 'בשימוש בשיחה זו',
+        'Reply': 'תגובה',
+        'Captured page': 'צילום הדף',
+        'Claude is responding': 'קלוד עונה',
+        'Claude is thinking': 'קלוד חושב',
+        'Auto-dismiss': 'סגירה אוטומטית',
+        'Pro': 'Pro',
+        'Ctrl': 'Ctrl',
+        'Shift': 'Shift',
+        'Figuring': 'מברר',
+        'Untangling': 'מסדר את העניינים',
+        'Pondering': 'מעיין',
+        'Cogitating': 'חושב',
+        'Crystallizing': 'מגבש',
+        'Picturing': 'מדמיין',
         'New': 'חדש',
         'New session': 'שיחה חדשה',
         'Search': 'חיפוש',
@@ -329,7 +365,7 @@
     // Areas that hold the user's own content or code are never translated
     const skip = 'script, style, pre, code, textarea, [contenteditable="true"], ' +
         '[data-testid="user-message"], .font-claude-response, .font-claude-message, ' +
-        '.standard-markdown, .progressive-markdown, ' +
+        '.standard-markdown, .progressive-markdown, [data-cds="Prose"], ' +
         'a[href^="/chat/"], a[href^="/project/"], a[href^="/code/session"]';
 
     const attributes = ['title', 'placeholder', 'data-placeholder', 'data-doc-placeholder', 'aria-placeholder'];
@@ -521,7 +557,8 @@
 
     function fill(translated, values) {
         let used = 0;
-        const result = translated.replace(/XQ\s*(\d+)\s*XQ/gi, function (all, i) {
+        // Google translates "session" as a meeting
+        const result = translated.replace(/פגישות/g, 'שיחות').replace(/פגישה|פגישת/g, 'שיחה').replace(/XQ\s*(\d+)\s*XQ/gi, function (all, i) {
             if (values[i] === undefined) return all;
             used++;
             return '⁨' + values[i] + '⁩';
@@ -551,6 +588,13 @@
     function automatic(node, attribute, raw) {
         const text = normalize(raw);
         if (text.length < 2 || text.length > 600 || /[⁧֐-׿]/.test(text)) return;
+        if (/^(true|false|null|undefined)$/.test(text)) return;
+        // The changing working words (Thinking, Brewing...) get one clear Hebrew word
+        const element = attribute ? node : node.parentElement;
+        if (!attribute && /^[A-Z][a-z]+ing(…|\.\.\.)?$/.test(text) && element.closest('[data-cds="TurnStatus"]')) {
+            write({ node: node, attribute: null, text: text }, isolate('עובד על זה'));
+            return;
+        }
         let found = official(text);
         if (!found && full && /[A-Za-z]{2}/.test(text) && !/\S+@\S+\.\S+/.test(text) &&
             inSettings(attribute ? node : node.parentElement)) {
