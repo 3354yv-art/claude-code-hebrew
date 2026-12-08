@@ -17,8 +17,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("קלוד בעברית")]
 [assembly: AssemblyProduct("קלוד בעברית")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyFileVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.0.2.0")]
+[assembly: AssemblyFileVersion("1.0.2.0")]
 
 [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IApplicationActivationManager
@@ -202,9 +202,9 @@ static class Program
                 output = process.StandardOutput.ReadToEnd();
                 process.WaitForExit(20000);
             }
-            foreach (string line in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            foreach (string line in output.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                string[] parts = line.Trim().Split('|');
+                string[] parts = line.Trim().Split(new char[] { '|' });
                 if (parts.Length != 2 || !Directory.Exists(parts[0])) continue;
                 string manifest = Path.Combine(parts[0], "AppxManifest.xml");
                 if (!File.Exists(manifest)) continue;
