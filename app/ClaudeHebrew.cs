@@ -8,6 +8,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,8 +17,19 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("קלוד בעברית")]
 [assembly: AssemblyProduct("קלוד בעברית")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
+
+[ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IApplicationActivationManager
+{
+    int ActivateApplication([In, MarshalAs(UnmanagedType.LPWStr)] string appUserModelId, [In, MarshalAs(UnmanagedType.LPWStr)] string arguments, [In] int options, [Out] out uint processId);
+    int ActivateForFile(IntPtr appUserModelId, IntPtr itemArray, IntPtr verb, out uint processId);
+    int ActivateForProtocol(IntPtr appUserModelId, IntPtr itemArray, out uint processId);
+}
+
+[ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")]
+class ApplicationActivationManager { }
 
 static class Program
 {
@@ -89,10 +101,20 @@ static class Program
         }
 
         port = FreePort();
-        var start = new ProcessStartInfo(app, "--remote-debugging-port=" + port + " --remote-debugging-address=127.0.0.1");
-        start.UseShellExecute = false;
-        start.WorkingDirectory = Path.GetDirectoryName(app);
-        Process.Start(start);
+        string arguments = "--remote-debugging-port=" + port + " --remote-debugging-address=127.0.0.1";
+        if (packageId != null)
+        {
+            // The Store version must be started through Windows itself
+            uint pid;
+            ((IApplicationActivationManager)new ApplicationActivationManager()).ActivateApplication(packageId, arguments, 0, out pid);
+        }
+        else
+        {
+            var start = new ProcessStartInfo(app, arguments);
+            start.UseShellExecute = false;
+            start.WorkingDirectory = Path.GetDirectoryName(app);
+            Process.Start(start);
+        }
 
         Watch(appRoot);
     }
@@ -124,7 +146,15 @@ static class Program
         catch { }
     }
 
+    static string cached;
+
     static string FindClaude()
+    {
+        if (cached == null) cached = FindClaudeNow();
+        return cached;
+    }
+
+    static string FindClaudeNow()
     {
         string custom = Environment.GetEnvironmentVariable("CLAUDE_HEBREW_APP");
         if (!string.IsNullOrEmpty(custom)) return File.Exists(custom) ? custom : null;
@@ -147,7 +177,68 @@ static class Program
             Path.Combine(local, @"Programs\Claude\Claude.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Claude\Claude.exe")
         };
-        return places.FirstOrDefault(File.Exists);
+        string found = places.FirstOrDefault(File.Exists);
+        if (found != null) return found;
+        found = FindPackaged();
+        if (found != null) return found;
+        return FindRunning();
+    }
+
+    static string packageId;
+
+    // The Store (MSIX) version of Claude
+    static string FindPackaged()
+    {
+        try
+        {
+            var info = new ProcessStartInfo("powershell.exe",
+                "-NoProfile -NonInteractive -Command \"Get-AppxPackage | Where-Object { $_.Name -like '*Claude*' -or $_.PackageFamilyName -like '*Claude*' } | ForEach-Object { $_.InstallLocation + '|' + $_.PackageFamilyName }\"");
+            info.UseShellExecute = false;
+            info.RedirectStandardOutput = true;
+            info.CreateNoWindow = true;
+            string output;
+            using (Process process = Process.Start(info))
+            {
+                output = process.StandardOutput.ReadToEnd();
+                process.WaitForExit(20000);
+            }
+            foreach (string line in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] parts = line.Trim().Split('|');
+                if (parts.Length != 2 || !Directory.Exists(parts[0])) continue;
+                string manifest = Path.Combine(parts[0], "AppxManifest.xml");
+                if (!File.Exists(manifest)) continue;
+                string xml = File.ReadAllText(manifest);
+                var id = System.Text.RegularExpressions.Regex.Match(xml, "<Application\\s(?:[^>]*?\\s)?Id=\"([^\"]+)\"");
+                var exe = System.Text.RegularExpressions.Regex.Match(xml, "<Application\\s(?:[^>]*?\\s)?Executable=\"([^\"]+)\"");
+                if (!id.Success || !exe.Success) continue;
+                string path = Path.Combine(parts[0], exe.Groups[1].Value.Replace('/', '\\'));
+                packageId = parts[1] + "!" + id.Groups[1].Value;
+                return path;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    // Claude is open right now, so take its location from the running program
+    static string FindRunning()
+    {
+        foreach (string name in new[] { "Claude", "claude" })
+        {
+            foreach (Process process in Process.GetProcessesByName(name))
+            {
+                try
+                {
+                    string path = process.MainModule.FileName;
+                    string lower = path.ToLowerInvariant();
+                    if (lower.Contains(@"\.claude\") || lower.Contains("claude-code") || lower.Contains(@"\npm\")) continue;
+                    return path;
+                }
+                catch { }
+            }
+        }
+        return null;
     }
 
     static Version ParseVersion(string text)
