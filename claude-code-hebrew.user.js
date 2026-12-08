@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         תרגום Claude לעברית
 // @namespace    https://github.com/3354yv-art/claude-code-hebrew
-// @version      2.6.0
+// @version      2.7.0
 // @description  תרגום הכפתורים והתפריטים בכל אתר claude.ai לעברית, ויישור לימין של טקסט בעברית
 // @match        https://claude.ai/*
 // @icon         https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/icon.png
@@ -714,7 +714,7 @@
 
         GM_xmlhttpRequest({
             method: 'GET',
-            url: 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=iw&dt=t&q=' +
+            url: 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=iw&dt=t&q=' +
                 encodeURIComponent(batch.join('\n')),
             timeout: 15000,
             onerror: stop,
@@ -779,7 +779,7 @@
     }, true);
 
     // ---- Updates ----
-    const VERSION = '2.6.0';
+    const VERSION = '2.7.0';
     const SCRIPT_URL = 'https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/claude-code-hebrew.user.js';
     const CHECK_KEY = 'claude-hebrew-update-check';
 

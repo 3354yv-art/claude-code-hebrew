@@ -1,5 +1,9 @@
 <div dir="rtl">
 
+## אפליקציה בעברית על שולחן העבודה
+
+מורידים את [claude-hebrew-app.bat](claude-hebrew-app.bat) ולוחצים פעמיים. נוצר אייקון "קלוד בעברית" שפותח את קלוד בחלון נפרד.
+
 ## התקנה מהירה לאתר קלוד (כרום)
 
 1. [התקנת טופרמאנקי](https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo) - לוחצים "הוספה ל-Chrome"
