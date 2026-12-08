@@ -17,12 +17,13 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("קלוד בעברית")]
 [assembly: AssemblyProduct("קלוד בעברית")]
-[assembly: AssemblyVersion("1.0.2.0")]
-[assembly: AssemblyFileVersion("1.0.2.0")]
+[assembly: AssemblyVersion("1.0.3.0")]
+[assembly: AssemblyFileVersion("1.0.3.0")]
 
 [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IApplicationActivationManager
 {
+    [PreserveSig]
     int ActivateApplication([In, MarshalAs(UnmanagedType.LPWStr)] string appUserModelId, [In, MarshalAs(UnmanagedType.LPWStr)] string arguments, [In] int options, [Out] out uint processId);
     int ActivateForFile(IntPtr appUserModelId, IntPtr itemArray, IntPtr verb, out uint processId);
     int ActivateForProtocol(IntPtr appUserModelId, IntPtr itemArray, out uint processId);
@@ -105,8 +106,24 @@ static class Program
         if (packageId != null)
         {
             // The Store version must be started through Windows itself
-            uint pid;
-            ((IApplicationActivationManager)new ApplicationActivationManager()).ActivateApplication(packageId, arguments, 0, out pid);
+            uint pid = 0;
+            int result = ((IApplicationActivationManager)new ApplicationActivationManager()).ActivateApplication(packageId, arguments, 0, out pid);
+            if (result != 0)
+            {
+                // Windows refused, so try to start the program file itself
+                try
+                {
+                    var direct = new ProcessStartInfo(app, arguments);
+                    direct.UseShellExecute = false;
+                    direct.WorkingDirectory = Path.GetDirectoryName(app);
+                    Process.Start(direct);
+                }
+                catch (Exception error)
+                {
+                    Show("לא הצלחתי לפתוח את קלוד. קוד שגיאה: " + result.ToString("X") + " " + error.Message, MessageBoxIcon.Error);
+                    return;
+                }
+            }
         }
         else
         {
