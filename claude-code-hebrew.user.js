@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         תרגום Claude לעברית
 // @namespace    https://github.com/3354yv-art/claude-code-hebrew
-// @version      2.7.0
+// @version      2.8.0
 // @description  תרגום הכפתורים והתפריטים בכל אתר claude.ai לעברית, ויישור לימין של טקסט בעברית
 // @match        https://claude.ai/*
 // @icon         https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/icon.png
@@ -779,7 +779,7 @@
     }, true);
 
     // ---- Updates ----
-    const VERSION = '2.7.0';
+    const VERSION = '2.8.0';
     const SCRIPT_URL = 'https://raw.githubusercontent.com/3354yv-art/claude-code-hebrew/main/claude-code-hebrew.user.js';
     const CHECK_KEY = 'claude-hebrew-update-check';
 
@@ -808,6 +808,8 @@
     }
 
     function checkUpdate(asked) {
+        // The desktop launcher downloads the newest version by itself
+        if (window.__claudeHebrewApp) return;
         let last = 0;
         try { last = Number(localStorage.getItem(CHECK_KEY)) || 0; } catch (error) { last = 0; }
         if (!asked && Date.now() - last < 60 * 60 * 1000) return;
