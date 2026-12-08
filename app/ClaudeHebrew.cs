@@ -17,8 +17,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("קלוד בעברית")]
 [assembly: AssemblyProduct("קלוד בעברית")]
-[assembly: AssemblyVersion("1.0.3.0")]
-[assembly: AssemblyFileVersion("1.0.3.0")]
+[assembly: AssemblyVersion("1.0.4.0")]
+[assembly: AssemblyFileVersion("1.0.4.0")]
 
 [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IApplicationActivationManager
@@ -89,6 +89,7 @@ static class Program
 
         // Claude opens only one window, so a running copy must be closed first
         List<Process> running = ClaudeProcesses(appRoot);
+        if (running.Count == 0) KillAll(appRoot);
         if (running.Count > 0)
         {
             DialogResult answer = MessageBox.Show("קלוד פתוח עכשיו. כדי לפתוח אותו בעברית צריך לסגור אותו. לסגור ולפתוח מחדש?",
@@ -97,8 +98,8 @@ static class Program
             if (answer != DialogResult.Yes) return;
             foreach (Process process in running) { try { process.CloseMainWindow(); } catch { } }
             Thread.Sleep(3000);
-            foreach (Process process in ClaudeProcesses(appRoot)) { try { process.Kill(); } catch { } }
-            Thread.Sleep(1500);
+            KillAll(appRoot);
+            Thread.Sleep(2000);
         }
 
         port = FreePort();
@@ -202,6 +203,41 @@ static class Program
     }
 
     static string packageId;
+
+    static string RunPowerShell(string command)
+    {
+        try
+        {
+            var info = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -Command \"" + command.Replace("\"", "\\\"") + "\"");
+            info.UseShellExecute = false;
+            info.RedirectStandardOutput = true;
+            info.CreateNoWindow = true;
+            using (Process process = Process.Start(info))
+            {
+                string output = process.StandardOutput.ReadToEnd();
+                process.WaitForExit(30000);
+                return output;
+            }
+        }
+        catch { return ""; }
+    }
+
+    // Closes every process of the desktop app, including the ones hiding in the background
+    static void KillAll(string appRoot)
+    {
+        string root = appRoot.Replace("'", "''");
+        RunPowerShell("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('" + root + "', 'OrdinalIgnoreCase') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }");
+    }
+
+    static string Diagnose(string appRoot)
+    {
+        string root = appRoot.Replace("'", "''");
+        string output = RunPowerShell("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('" + root + "', 'OrdinalIgnoreCase') } | ForEach-Object { $_.CommandLine }");
+        string[] lines = output.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length == 0) return "קלוד לא רץ.";
+        bool withPort = lines.Any(line => line.Contains("remote-debugging-port"));
+        return withPort ? "קלוד רץ עם הפתח, אבל לא ענה." : "קלוד רץ בלי הפתח שנתתי לו (נראה שהוא התעלם מההוראה).";
+    }
 
     // The Store (MSIX) version of Claude
     static string FindPackaged()
@@ -353,7 +389,7 @@ static class Program
             }
             else if (!reached && DateTime.Now - began > TimeSpan.FromSeconds(60))
             {
-                Show("קלוד נפתח, אבל לא הצלחתי להוסיף לו את התרגום. ייתכן שהאפליקציה חוסמת את זה.", MessageBoxIcon.Warning);
+                Show("קלוד נפתח, אבל לא הצלחתי להוסיף לו את התרגום. ייתכן שהאפליקציה חוסמת את זה.\n\n" + Diagnose(appRoot), MessageBoxIcon.Warning);
                 return;
             }
             else if (reached && DateTime.Now - lastSeen > TimeSpan.FromSeconds(10))
